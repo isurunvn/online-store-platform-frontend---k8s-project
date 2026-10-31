@@ -1,55 +1,49 @@
-# frontend delivery
+# Simple frontend CI/CD
 
-Full architecture, setup, policy, rollback and recovery:
-[GitOps delivery guide](https://github.com/isurunvn/online-store-platform-gitops---k8s-project/blob/main/DELIVERY.md).
-Merge the GitOps implementation first so its validator/evidence workflow exists on main.
+1. **Validate:** `check.yml` runs on PRs into main and main pushes. It runs application
+   tests/build, a local Docker build, Gitleaks history scanning and Trivy dependencies.
+   No OCIR credentials are provided to this job. Gitleaks CLI is MIT licensed;
+   Trivy is Apache-2.0. No paid SAST service or custom Python tooling is used.
+2. **Publish manually:** after main CI succeeds, run `build-image.yml` on main in
+   GitHub Actions. It uses the existing prod environment variables and OCIR secrets.
+   The Dockerfile runs tests again. Buildx's docker-container driver exports ONE
+   linux/arm64 Docker archive, Trivy scans it, Docker loads it and confirms ARM64,
+   then the same image is pushed. There is no second build after scanning.
+3. **Promote manually:** copy the summary's complete `image@sha256:...` reference
+   into `apps/frontend/base/deployment.yaml` in a GitOps branch. Open a PR,
+   pass GitOps validation and review it. Merge lets Argo CD deploy automatically.
+   Publishing alone does not alter GitOps or Kubernetes.
 
-## Workflows
+## Failure policy
 
-- `check.yml`: PRs into main and main pushes; tests/build, Gitleaks, local Semgrep
-  rules, Trivy dependencies/Dockerfile findings and native Docker build validation.
-  No prod environment or registry credentials. Required check: **Application CI**.
-- `build-image.yml`: successful same-repository main push CI, or manual dispatch
-  after equivalent CI verification. Builds one linux/arm64 Docker archive, scans
-  it, generates SBOM, loads/pushes it without rebuilding, and checks remote config
-  digest. Main freshness is checked before build and publication.
-- `promote-image.yml`: successful publication triggers verified build-artifact and
-  registry checks, then a component-only GitOps PR. No direct main push or cluster
-  commands. A missing App configuration fails promotion visibly; retry promotion
-  for the existing successful build, do not rebuild merely to retry promotion.
-- `release.yml`: optional published semantic tag such as v1.1.0; attaches identity
-  of an existing verified image, with no build, image push or deployment.
+Tests, compilation, Docker builds, Gitleaks findings and scanner errors fail the job.
+Trivy reports all dependency findings, then a short jq expression fails on HIGH or
+CRITICAL findings with a nonempty FixedVersion. Unpatched and lower-severity findings
+remain visible and require review; absence of an available fix does not mean safe.
+Known exploitable issues still require human assessment before release. Existing
+findings are not suppressed to obtain passing CI. No exceptions are preapproved.
 
-## Required owner configuration
+An exception must be a reviewed `.trivyignore.yaml` change with exact CVE, `purls`
+or `paths` scope, `expired_at`, and a `statement` recording owner, reason, mitigation
+and approval reference. Do not use broad wildcard exclusions or disable the scan.
+Trivy enforces expiry and scope; review enforces the quality of the justification.
+See https://trivy.dev/docs/latest/configuration/filtering/ for the pinned tool's format.
 
-Keep `prod` variables OCIR_REGISTRY=phx.ocir.io, OCIR_NAMESPACE=axkouhjvgred,
-OCIR_REPOSITORY=online-store/frontend; secrets OCIR_USERNAME and OCIR_AUTH_TOKEN.
-Scope the OCI publisher to the existing repositories, and keep Kubernetes pull-only
-credentials separate. This task does not rotate or change identities.
+## ARM64 and credentials
 
-Create a private promotion-writer GitHub App installed ONLY on GitOps, with Contents
-read/write and Pull requests read/write. Set repository variable PROMOTION_APP_ID
-and secret PROMOTION_APP_PRIVATE_KEY here. Tokens are restricted to that repo and
-expire automatically. GitOps additionally needs a separate read-only evidence App;
-see the central guide. No broad PAT is needed.
+GitHub ubuntu-24.04 is amd64. Our build stages explicitly use BUILDPLATFORM and
+produce portable Java JARs/static frontend files. Runtime stages do not execute ARM
+RUN commands, so no emulator is required. Loading/scanning ARM64 layers does not
+execute them. Adding runtime RUN commands later would need reviewed ARM execution
+support. This export method was exercised locally; the simplified workflow has not
+been run on GitHub because pushing/triggering it is not authorized in this task.
 
-Restrict prod to main and protect main with Application CI and human review. No
-security boundary is claimed until repository settings enforce these checks.
+Existing prod variables: OCIR_REGISTRY=phx.ocir.io, OCIR_NAMESPACE=axkouhjvgred,
+OCIR_REPOSITORY=online-store/frontend. Secrets: OCIR_USERNAME and OCIR_AUTH_TOKEN.
+Unique SHA/run/attempt tags avoid retry collisions; deploy only the printed digest.
+Keep main protected and review the scan results before using the manual publish
+button. This small workflow does not implement cross-workflow provenance enforcement.
 
-## Security evidence
-
-See SECURITY-POLICY.md. Trivy severity is initially **baseline-report-only**; reports
-must be triaged, not described as a clean security pass. Tests, selected SAST rules,
-secret findings and scanner execution failures block. Evidence/SBOM artifacts are
-retained for 90 days; ordinary CI reports for 14 days. Preserve important evidence.
-
-Optional variable ENABLE_EVIDENCE_SIGNING=true enables Cosign keyless signing of
-release evidence containing the exact image digest. Public Sigstore logs expose
-signing identity metadata; owner opt-in is required. Consumers verify signed evidence
-against the expected workflow and GitHub issuer. This is not OKE admission enforcement
-or an OCI-native image signature. The path is implemented but requires a controlled
-live signing test before mandatory enforcement. Unsigned evidence is accepted during
-baseline rollout. The provenance JSON is an unsigned build record, not a SLSA claim.
-
-No CI workflow receives kubeconfig or applies Kubernetes state. After reviewed
-GitOps merge, Argo CD deploys. Run the read-only GitOps smoke script separately.
+Dependabot proposes weekly dependency, Docker and Action updates, with a small PR
+limit. Automatic publication/promotion, GitHub Apps, signing, SBOM, attestations,
+release automation and cluster access from CI are intentionally omitted.
