@@ -12,7 +12,6 @@ jobs:
     if: github.ref == 'refs/heads/k3s-vm'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    environment: prod
     defaults:
       run:
         shell: bash
