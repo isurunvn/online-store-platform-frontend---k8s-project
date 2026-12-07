@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { "/api": "http://localhost:8081" },
+    // Where `npm run dev` sends API calls. Override with API_PROXY_TARGET.
+    proxy: { "/api": process.env.API_PROXY_TARGET || "http://localhost:8081" },
     host: true,
   }
 });

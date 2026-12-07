@@ -16,9 +16,11 @@ const Navbar: React.FC = () => {
 
   const links = [
     { to: '/products', label: 'Products', show: true },
-    { to: '/orders', label: 'My Orders', show: isAuthenticated },
-    { to: '/admin/products', label: 'Manage Products', show: isAdmin },
+    { to: '/orders', label: 'My orders', show: isAuthenticated },
+    { to: '/admin', label: 'Admin', show: isAdmin },
   ].filter((link) => link.show);
+
+  const isActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
 
   const go = (path: string) => {
     setAnchorEl(null);
@@ -35,7 +37,7 @@ const Navbar: React.FC = () => {
         <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
           <List sx={{ width: 240 }} onClick={() => setDrawerOpen(false)}>
             {links.map((link) => (
-              <ListItemButton key={link.to} component={Link} to={link.to} selected={pathname === link.to}>
+              <ListItemButton key={link.to} component={Link} to={link.to} selected={isActive(link.to)}>
                 <ListItemText primary={link.label} />
               </ListItemButton>
             ))}
@@ -51,7 +53,7 @@ const Navbar: React.FC = () => {
         <Box sx={{ display: { xs: 'none', sm: 'flex' }, gap: 1 }}>
           {links.map((link) => (
             <Button key={link.to} color="inherit" component={Link} to={link.to}
-              sx={{ bgcolor: pathname === link.to ? 'rgba(255,255,255,0.18)' : 'transparent' }}>
+              sx={{ bgcolor: isActive(link.to) ? 'rgba(255,255,255,0.18)' : 'transparent' }}>
               {link.label}
             </Button>
           ))}

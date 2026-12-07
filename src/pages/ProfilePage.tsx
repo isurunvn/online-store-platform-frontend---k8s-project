@@ -1,185 +1,100 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Typography, Paper, TextField, Button, Grid } from '@mui/material';
+import { Box, Button, Grid, IconButton, Paper, TextField, Typography } from '@mui/material';
+import { DeleteOutline } from '@mui/icons-material';
 import { userService } from '../api/services/userService';
-import { User, Address } from '../types';
-import LoadingSpinner from '../components/common/LoadingSpinner';
 import { getErrorMessage } from '../api/errors';
-import { useNotify } from '../components/common/Notifier';
+import { Address, User } from '../types';
+import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorAlert from '../components/common/ErrorAlert';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import AddressForm from '../components/AddressForm';
+import { useNotify } from '../components/common/Notifier';
 
 const ProfilePage: React.FC = () => {
   const notify = useNotify();
   const [user, setUser] = useState<User | null>(null);
+  const [form, setForm] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  
-  const [editMode, setEditMode] = useState(false);
-  const [formData, setFormData] = useState<Partial<User>>({});
-
-  const [newAddress, setNewAddress] = useState<Partial<Address>>({
-    street: '', city: '', state: '', postalCode: '', country: ''
-  });
-
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const userData = await userService.getMe();
-      const addressData = await userService.getAddresses();
-      setUser(userData);
-      setFormData(userData);
-      setAddresses(addressData);
-    } catch (err) {
-      setError('Failed to fetch profile information');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [removing, setRemoving] = useState<Address | null>(null);
 
   useEffect(() => {
-    fetchData();
+    userService.getMe()
+      .then(async (me) => {
+        setAddresses(await userService.getAddresses());
+        setUser(me);
+        setForm(me);
+      })
+      .catch((err) => setError(getErrorMessage(err, 'Could not load your profile')));
   }, []);
 
-  const handleUserUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!form) return;
     try {
-      const updated = await userService.updateMe(formData);
+      const updated = await userService.updateMe(form);
       setUser(updated);
-      setEditMode(false);
-      setError(null);
+      setForm(updated);
       notify('Profile saved');
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to update profile'));
+      notify(getErrorMessage(err, 'Could not save your profile'), 'error');
     }
   };
 
-  const handleAddAddress = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const remove = async (address: Address) => {
     try {
-      await userService.addAddress(newAddress as Address);
-      setNewAddress({ street: '', city: '', state: '', postalCode: '', country: '' });
-      const addressData = await userService.getAddresses();
-      setAddresses(addressData);
-      setError(null);
-      notify('Address added');
+      await userService.deleteAddress(address.id!);
+      setAddresses((current) => current.filter((a) => a.id !== address.id));
+      notify('Address removed');
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to add address'));
+      notify(getErrorMessage(err, 'Could not remove the address'), 'error');
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-  if (!user) return <ErrorAlert message="User data not found" />;
+  if (error) return <ErrorAlert message={error} />;
+  if (!user || !form) return <LoadingSpinner />;
+
+  const changed = form.firstName !== user.firstName || form.lastName !== user.lastName || (form.phone ?? '') !== (user.phone ?? '');
+  const field = (key: 'firstName' | 'lastName' | 'phone', label: string, required = true) => (
+    <TextField fullWidth label={label} required={required} value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+  );
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        My Profile
-      </Typography>
-
-      {error && <ErrorAlert message={error} />}
-
-      <Grid container spacing={4}>
+      <Typography variant="h4" component="h1" gutterBottom>My profile</Typography>
+      <Grid container spacing={3}>
         <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 3 }}>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="h6">Personal Information</Typography>
-              <Button onClick={() => { setFormData(user); setEditMode(!editMode); }}>
-                {editMode ? 'Cancel' : 'Edit'}
-              </Button>
-            </Box>
-            
-            <form onSubmit={handleUserUpdate}>
-              <Grid container spacing={2}>
-                <Grid item xs={12} sm={6}>
-                  <TextField 
-                    fullWidth 
-                    label="First Name" 
-                    value={formData.firstName || ''} 
-                    onChange={e => setFormData({...formData, firstName: e.target.value})}
-                    disabled={!editMode}
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField 
-                    fullWidth 
-                    label="Last Name" 
-                    value={formData.lastName || ''} 
-                    onChange={e => setFormData({...formData, lastName: e.target.value})}
-                    disabled={!editMode}
-                  />
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField 
-                    fullWidth 
-                    label="Email" 
-                    value={formData.email || ''} 
-                    disabled 
-                  />
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField 
-                    fullWidth 
-                    label="Phone" 
-                    value={formData.phone || ''} 
-                    onChange={e => setFormData({...formData, phone: e.target.value})}
-                    disabled={!editMode}
-                  />
-                </Grid>
-                {editMode && (
-                  <Grid item xs={12}>
-                    <Button type="submit" variant="contained" color="primary">
-                      Save Changes
-                    </Button>
-                  </Grid>
-                )}
+          <Paper sx={{ p: 3 }} component="form" onSubmit={save}>
+            <Typography variant="h6" gutterBottom>Personal details</Typography>
+            <Grid container spacing={2}>
+              <Grid item xs={12} sm={6}>{field('firstName', 'First name')}</Grid>
+              <Grid item xs={12} sm={6}>{field('lastName', 'Last name')}</Grid>
+              <Grid item xs={12}><TextField fullWidth label="Email" value={user.email} InputProps={{ readOnly: true }} helperText="Managed by your sign-in account" /></Grid>
+              <Grid item xs={12}>{field('phone', 'Phone', false)}</Grid>
+              <Grid item xs={12} display="flex" gap={1}>
+                <Button type="submit" variant="contained" disabled={!changed}>Save changes</Button>
+                {changed && <Button onClick={() => setForm(user)}>Discard</Button>}
               </Grid>
-            </form>
+            </Grid>
           </Paper>
         </Grid>
-
         <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" gutterBottom>Saved Addresses</Typography>
-            {addresses.length === 0 ? (
-              <Typography color="text.secondary">No addresses saved.</Typography>
-            ) : (
-              addresses.map((address, idx) => (
-                <Box key={address.id || idx} mb={2} p={2} border="1px solid #e0e0e0" borderRadius={1}>
-                  <Typography>{address.street}</Typography>
-                  <Typography>{address.city}, {address.state} {address.postalCode}</Typography>
-                  <Typography>{address.country}</Typography>
-                </Box>
-              ))
-            )}
-          </Paper>
-
           <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>Add New Address</Typography>
-            <form onSubmit={handleAddAddress}>
-              <Grid container spacing={2}>
-                <Grid item xs={12}>
-                  <TextField fullWidth required size="small" label="Street" value={newAddress.street} onChange={e => setNewAddress({...newAddress, street: e.target.value})} />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField fullWidth required size="small" label="City" value={newAddress.city} onChange={e => setNewAddress({...newAddress, city: e.target.value})} />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField fullWidth required size="small" label="State" value={newAddress.state} onChange={e => setNewAddress({...newAddress, state: e.target.value})} />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField fullWidth required size="small" label="Postal Code" value={newAddress.postalCode} onChange={e => setNewAddress({...newAddress, postalCode: e.target.value})} />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField fullWidth required size="small" label="Country" value={newAddress.country} onChange={e => setNewAddress({...newAddress, country: e.target.value})} />
-                </Grid>
-                <Grid item xs={12}>
-                  <Button type="submit" variant="contained">Add Address</Button>
-                </Grid>
-              </Grid>
-            </form>
+            <Typography variant="h6" gutterBottom>Delivery addresses</Typography>
+            {addresses.length === 0 && <Typography color="text.secondary" mb={2}>No addresses saved yet.</Typography>}
+            {addresses.map((a) => (
+              <Box key={a.id} display="flex" justifyContent="space-between" alignItems="center" border={1} borderColor="divider" borderRadius={1} p={2} mb={1}>
+                <Typography>{[a.street, a.city, a.state, a.postalCode, a.country].filter(Boolean).join(', ')}</Typography>
+                <IconButton aria-label={`Remove address ${a.street}`} color="error" onClick={() => setRemoving(a)}><DeleteOutline /></IconButton>
+              </Box>
+            ))}
+            <Typography variant="subtitle2" mt={3} mb={2}>Add an address</Typography>
+            <AddressForm onSaved={(saved) => setAddresses((current) => [...current, saved])} />
           </Paper>
         </Grid>
       </Grid>
+      <ConfirmDialog open={!!removing} title="Remove this address?" message="Past orders keep their delivery details." confirmLabel="Remove"
+        onClose={() => setRemoving(null)} onConfirm={() => removing && remove(removing)} />
     </Box>
   );
 };

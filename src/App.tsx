@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ReactKeycloakProvider } from '@react-keycloak/web';
-import { ThemeProvider, createTheme, CssBaseline } from '@mui/material';
+import { ThemeProvider, CssBaseline } from '@mui/material';
+import { theme } from './theme';
 
 import keycloak from './keycloak';
 import { CartProvider } from './context/CartContext';
@@ -15,22 +16,10 @@ import CartPage from './pages/CartPage';
 import OrdersPage from './pages/OrdersPage';
 import ProfilePage from './pages/ProfilePage';
 import AdminProductsPage from './pages/admin/AdminProductsPage';
-
-const theme = createTheme({
-  palette: {
-    primary: {
-      main: '#2f4ac0',
-    },
-    secondary: {
-      main: '#dc004e',
-    },
-    background: {
-      default: '#f6f7fb',
-    }
-  },
-  shape: { borderRadius: 10 },
-  typography: { button: { textTransform: 'none', fontWeight: 600 }, h4: { fontWeight: 700 } },
-});
+import AdminLayout from './pages/admin/AdminLayout';
+import DashboardPage from './pages/admin/DashboardPage';
+import AdminCategoriesPage from './pages/admin/AdminCategoriesPage';
+import AdminOrdersPage from './pages/admin/AdminOrdersPage';
 
 const App = () => {
   return (
@@ -59,10 +48,13 @@ const App = () => {
                 />
                 
                 {/* Admin Routes */}
-                <Route 
-                  path="/admin/products" 
-                  element={<ProtectedRoute requiredRole="ADMIN"><AdminProductsPage /></ProtectedRoute>} 
-                />
+                <Route path="/admin" element={<ProtectedRoute requiredRole="ADMIN"><AdminLayout /></ProtectedRoute>}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="products" element={<AdminProductsPage />} />
+                  <Route path="categories" element={<AdminCategoriesPage />} />
+                  <Route path="orders" element={<AdminOrdersPage />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/products" replace />} />
               </Routes>
             </Layout>
           </Router>

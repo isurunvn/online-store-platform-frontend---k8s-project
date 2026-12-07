@@ -9,7 +9,8 @@ export const useAuth = () => {
   const isCustomer = keycloak.hasRealmRole('CUSTOMER');
 
   const login = () => keycloak.login();
-  const logout = () => keycloak.logout();
+  // Return to the storefront: staying on a protected page would bounce straight back to sign-in.
+  const logout = () => keycloak.logout({ redirectUri: `${window.location.origin}/` });
 
   return {
     keycloak,

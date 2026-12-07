@@ -1,35 +1,24 @@
 import axios from 'axios';
 import keycloak from '../keycloak';
 
-const api = axios.create({
-  baseURL: '/', // Service paths already include /api; Gateway routes them unchanged.
+// Same origin everywhere: the Gateway (cluster) or the Vite proxy (local) routes /api.
+const api = axios.create({ baseURL: '/' });
+
+api.interceptors.request.use(async (config) => {
+  if (keycloak.authenticated) {
+    try {
+      await keycloak.updateToken(30);
+    } catch {
+      await keycloak.login();
+    }
+  }
+  if (keycloak.token) config.headers.Authorization = `Bearer ${keycloak.token}`;
+  return config;
 });
 
-api.interceptors.request.use(
-  async (config) => {
-    if (keycloak.authenticated) {
-      await keycloak.updateToken(30);
-    }
-    if (keycloak.token) {
-      config.headers.Authorization = `Bearer ${keycloak.token}`;
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
-
-api.interceptors.response.use(
-  (response) => {
-    return response;
-  },
-  (error) => {
-    if (error.response?.status === 401) {
-      keycloak.login();
-    }
-    return Promise.reject(error);
-  }
-);
+api.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401) keycloak.login();
+  return Promise.reject(error);
+});
 
 export default api;

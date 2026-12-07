@@ -1,148 +1,145 @@
-import React, { useState } from 'react';
-import { Box, Typography, Paper, Grid, IconButton, Button, Divider } from '@mui/material';
-import { Add, Remove, Delete } from '@mui/icons-material';
+import React, { useEffect, useState } from 'react';
+import { Alert, Box, Button, Divider, FormControlLabel, Grid, IconButton, Paper, Radio, RadioGroup, Typography } from '@mui/material';
+import { Add, Remove, DeleteOutline, ShoppingCartOutlined } from '@mui/icons-material';
+import { Link, useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import { useCart } from '../hooks/useCart';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigate } from 'react-router-dom';
 import { orderService } from '../api/services/orderService';
+import { productService } from '../api/services/productService';
+import { userService } from '../api/services/userService';
 import { getErrorMessage } from '../api/errors';
+import { Address } from '../types';
 import { useNotify } from '../components/common/Notifier';
-import ErrorAlert from '../components/common/ErrorAlert';
+import EmptyState from '../components/common/EmptyState';
+import AddressForm from '../components/AddressForm';
+import ProductImage from '../components/product/ProductImage';
+import { formatPrice } from '../format';
 
 const CartPage: React.FC = () => {
-  const { cartItems, updateQuantity, removeFromCart, totalItems, totalPrice, clearCart } = useCart();
-  const { isAuthenticated, login } = useAuth();
+  const { cartItems, updateQuantity, removeFromCart, refreshProducts, totalItems, totalPrice, clearCart } = useCart();
+  const { isAuthenticated, isCustomer, login } = useAuth();
   const navigate = useNavigate();
   const notify = useNotify();
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [addressId, setAddressId] = useState<number>();
+  const [addingAddress, setAddingAddress] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleCheckout = async () => {
-    if (!isAuthenticated) {
-      login();
-      return;
-    }
-
-    try {
-      setIsSubmitting(true);
-      setError(null);
-      
-      await orderService.createOrder({
-        items: cartItems.map(item => ({
-          productId: item.product.id,
-          quantity: item.quantity
-        }))
+  // The saved cart may be old: re-check prices and stock when the page opens.
+  useEffect(() => {
+    const ids = cartItems.map((item) => item.product.id);
+    Promise.allSettled(ids.map((id) => productService.getProductById(id))).then((results) => {
+      const latest = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      const missing = ids.filter((_id, i) => {
+        const r = results[i];
+        return r.status === 'rejected' && axios.isAxiosError(r.reason) && r.reason.response?.status === 404;
       });
+      refreshProducts(latest, missing);
+    });
+  }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    userService.getMe()
+      .then(() => userService.getAddresses())
+      .then((list) => { setAddresses(list); setAddressId(list[0]?.id); })
+      .catch((err) => setError(getErrorMessage(err, 'Could not load your addresses')));
+  }, [isAuthenticated]);
+
+  const soldOut = cartItems.filter((item) => item.product.stockQuantity === 0);
+
+  const placeOrder = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const order = await orderService.createOrder({
+        items: cartItems.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
+        addressId,
+      });
       clearCart();
-      notify('Order placed');
+      notify(`Order #${order.id} placed`);
       navigate('/orders');
     } catch (err) {
       setError(getErrorMessage(err, 'Checkout failed'));
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
   if (cartItems.length === 0) {
     return (
-      <Box textAlign="center" py={8}>
-        <Typography variant="h5" color="text.secondary" gutterBottom>
-          Your cart is empty
-        </Typography>
-        <Button variant="contained" onClick={() => navigate('/products')} sx={{ mt: 2 }}>
-          Continue Shopping
-        </Button>
-      </Box>
+      <EmptyState icon={<ShoppingCartOutlined />} title="Your cart is empty"
+        action={<Button variant="contained" component={Link} to="/products">Continue shopping</Button>} />
     );
   }
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Shopping Cart
-      </Typography>
+      <Typography variant="h4" component="h1" gutterBottom>Your cart</Typography>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      {error && <ErrorAlert message={error} />}
-
-      <Grid container spacing={4}>
+      <Grid container spacing={3}>
         <Grid item xs={12} md={8}>
-          {cartItems.map((item) => (
-            <Paper key={item.product.id} sx={{ p: 2, mb: 2 }}>
-              <Grid container alignItems="center" spacing={2}>
-                <Grid item xs={3} sm={2}>
-                  <Box sx={{ pt: '100%', backgroundColor: '#eee', borderRadius: 1 }} />
-                </Grid>
-                <Grid item xs={9} sm={4}>
-                  <Typography variant="subtitle1" fontWeight="bold">
-                    {item.product.name}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    ${(item.product.price).toFixed(2)} each
-                  </Typography>
-                </Grid>
-                <Grid item xs={12} sm={4}>
-                  <Box display="flex" alignItems="center" justifyContent="center">
-                    <IconButton 
-                      size="small"
-                      onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
-                      disabled={item.quantity <= 1}
-                    >
-                      <Remove />
-                    </IconButton>
-                    <Typography sx={{ mx: 2 }}>{item.quantity}</Typography>
-                    <IconButton 
-                      size="small"
-                      onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                      disabled={item.quantity >= item.product.stockQuantity}
-                    >
-                      <Add />
-                    </IconButton>
-                  </Box>
-                </Grid>
-                <Grid item xs={12} sm={2} display="flex" justifyContent="flex-end">
-                  <Typography variant="subtitle1" fontWeight="bold" sx={{ mr: 2, display: { sm: 'none' } }}>
-                    ${(item.product.price * item.quantity).toFixed(2)}
-                  </Typography>
-                  <IconButton color="error" onClick={() => removeFromCart(item.product.id)}>
-                    <Delete />
-                  </IconButton>
-                </Grid>
-              </Grid>
+          {cartItems.map(({ product, quantity }) => (
+            <Paper key={product.id} sx={{ p: 2, mb: 2, display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Box width={72} borderRadius={1} overflow="hidden"><ProductImage name={product.name} src={product.imageUrl} height={72} /></Box>
+              <Box flex={1} minWidth={140}>
+                <Typography component={Link} to={`/products/${product.id}`} fontWeight={600} color="inherit" sx={{ textDecoration: 'none' }}>{product.name}</Typography>
+                <Typography variant="body2" color="text.secondary">{formatPrice(product.price)} each</Typography>
+                {product.stockQuantity === 0 && <Typography variant="body2" color="error">Sold out — remove it to continue</Typography>}
+              </Box>
+              <Box display="flex" alignItems="center">
+                <IconButton aria-label={`Decrease ${product.name}`} onClick={() => updateQuantity(product.id, quantity - 1)} disabled={quantity <= 1}><Remove /></IconButton>
+                <Typography minWidth={28} textAlign="center">{quantity}</Typography>
+                <IconButton aria-label={`Increase ${product.name}`} onClick={() => updateQuantity(product.id, quantity + 1)} disabled={quantity >= product.stockQuantity}><Add /></IconButton>
+              </Box>
+              <Typography fontWeight={700} minWidth={90} textAlign="right">{formatPrice(product.price * quantity)}</Typography>
+              <IconButton aria-label={`Remove ${product.name}`} color="error" onClick={() => removeFromCart(product.id)}><DeleteOutline /></IconButton>
             </Paper>
           ))}
+
+          {isAuthenticated && isCustomer && (
+            <Paper sx={{ p: 3 }}>
+              <Typography variant="h6" gutterBottom>Delivery address</Typography>
+              <RadioGroup value={addressId ?? ''} onChange={(e) => setAddressId(Number(e.target.value))}>
+                {addresses.map((a) => (
+                  <FormControlLabel key={a.id} value={a.id} control={<Radio />}
+                    label={[a.street, a.city, a.state, a.postalCode, a.country].filter(Boolean).join(', ')} />
+                ))}
+              </RadioGroup>
+              {addingAddress || addresses.length === 0 ? (
+                <Box mt={2}>
+                  <AddressForm
+                    onSaved={(saved) => { setAddresses((current) => [...current, saved]); setAddressId(saved.id); setAddingAddress(false); }}
+                    onCancel={addresses.length > 0 ? () => setAddingAddress(false) : undefined} />
+                </Box>
+              ) : (
+                <Button onClick={() => setAddingAddress(true)}>Use a new address</Button>
+              )}
+            </Paper>
+          )}
         </Grid>
 
         <Grid item xs={12} md={4}>
-          <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>
-              Order Summary
-            </Typography>
+          <Paper sx={{ p: 3, position: { md: 'sticky' }, top: 88 }}>
+            <Typography variant="h6">Order summary</Typography>
+            <Box display="flex" justifyContent="space-between" mt={2}><Typography>Items ({totalItems})</Typography><Typography>{formatPrice(totalPrice)}</Typography></Box>
+            <Box display="flex" justifyContent="space-between" mt={1}><Typography>Delivery</Typography><Typography>Free</Typography></Box>
             <Divider sx={{ my: 2 }} />
-            <Box display="flex" justifyContent="space-between" mb={1}>
-              <Typography>Items ({totalItems}):</Typography>
-              <Typography>${totalPrice.toFixed(2)}</Typography>
-            </Box>
-            <Box display="flex" justifyContent="space-between" mb={2}>
-              <Typography>Shipping:</Typography>
-              <Typography>Free</Typography>
-            </Box>
-            <Divider sx={{ my: 2 }} />
-            <Box display="flex" justifyContent="space-between" mb={3}>
-              <Typography variant="h6" fontWeight="bold">Total:</Typography>
-              <Typography variant="h6" fontWeight="bold" color="primary">
-                ${totalPrice.toFixed(2)}
-              </Typography>
-            </Box>
-            <Button 
-              variant="contained" 
-              color="primary" 
-              fullWidth 
-              size="large"
-              onClick={handleCheckout}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Processing...' : (isAuthenticated ? 'Checkout' : 'Login to Checkout')}
-            </Button>
+            <Box display="flex" justifyContent="space-between" mb={2}><Typography variant="h6">Total</Typography><Typography variant="h6" color="primary">{formatPrice(totalPrice)}</Typography></Box>
+
+            {!isAuthenticated && <Button variant="contained" size="large" fullWidth onClick={login}>Sign in to check out</Button>}
+            {isAuthenticated && !isCustomer && <Alert severity="info">This account has no CUSTOMER role, so it can't place orders. Sign in with a customer account.</Alert>}
+            {isAuthenticated && isCustomer && (
+              <>
+                <Button variant="contained" size="large" fullWidth onClick={placeOrder} disabled={submitting || !addressId || soldOut.length > 0}>
+                  {submitting ? 'Placing order...' : 'Place order'}
+                </Button>
+                {!addressId && <Typography variant="body2" color="text.secondary" mt={1}>Save a delivery address to place the order.</Typography>}
+                <Typography variant="caption" color="text.secondary" display="block" mt={1}>No payment is taken: this is a demo store.</Typography>
+              </>
+            )}
           </Paper>
         </Grid>
       </Grid>
