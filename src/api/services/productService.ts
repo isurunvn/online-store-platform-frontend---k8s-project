@@ -21,6 +21,9 @@ export const productService = {
     return response.data;
   },
 
+  deleteCategory: async (id: number): Promise<void> => {
+    await api.delete(`${PRODUCT_SERVICE_URL}/categories/${id}`);
+  },
   createProduct: async (data: Partial<Product>): Promise<Product> => {
     const response = await api.post<Product>(`${PRODUCT_SERVICE_URL}/products`, data);
     return response.data;

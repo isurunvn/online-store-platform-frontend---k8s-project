@@ -3,9 +3,12 @@ import { Box, Typography, Paper, TextField, Button, Grid } from '@mui/material';
 import { userService } from '../api/services/userService';
 import { User, Address } from '../types';
 import LoadingSpinner from '../components/common/LoadingSpinner';
+import { getErrorMessage } from '../api/errors';
+import { useNotify } from '../components/common/Notifier';
 import ErrorAlert from '../components/common/ErrorAlert';
 
 const ProfilePage: React.FC = () => {
+  const notify = useNotify();
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,8 +46,10 @@ const ProfilePage: React.FC = () => {
       const updated = await userService.updateMe(formData);
       setUser(updated);
       setEditMode(false);
+      setError(null);
+      notify('Profile saved');
     } catch (err) {
-      setError('Failed to update profile');
+      setError(getErrorMessage(err, 'Failed to update profile'));
     }
   };
 
@@ -55,8 +60,10 @@ const ProfilePage: React.FC = () => {
       setNewAddress({ street: '', city: '', state: '', postalCode: '', country: '' });
       const addressData = await userService.getAddresses();
       setAddresses(addressData);
+      setError(null);
+      notify('Address added');
     } catch (err) {
-      setError('Failed to add address');
+      setError(getErrorMessage(err, 'Failed to add address'));
     }
   };
 
@@ -76,7 +83,7 @@ const ProfilePage: React.FC = () => {
           <Paper sx={{ p: 3 }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
               <Typography variant="h6">Personal Information</Typography>
-              <Button onClick={() => setEditMode(!editMode)}>
+              <Button onClick={() => { setFormData(user); setEditMode(!editMode); }}>
                 {editMode ? 'Cancel' : 'Edit'}
               </Button>
             </Box>

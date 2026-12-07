@@ -5,12 +5,15 @@ import { useCart } from '../hooks/useCart';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import { orderService } from '../api/services/orderService';
+import { getErrorMessage } from '../api/errors';
+import { useNotify } from '../components/common/Notifier';
 import ErrorAlert from '../components/common/ErrorAlert';
 
 const CartPage: React.FC = () => {
   const { cartItems, updateQuantity, removeFromCart, totalItems, totalPrice, clearCart } = useCart();
   const { isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
+  const notify = useNotify();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,9 +35,10 @@ const CartPage: React.FC = () => {
       });
 
       clearCart();
+      notify('Order placed');
       navigate('/orders');
     } catch (err) {
-      setError('Checkout failed. Please try again.');
+      setError(getErrorMessage(err, 'Checkout failed'));
       setIsSubmitting(false);
     }
   };

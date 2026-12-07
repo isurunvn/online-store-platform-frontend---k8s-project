@@ -6,6 +6,7 @@ import keycloak from './keycloak';
 import { CartProvider } from './context/CartContext';
 import Layout from './components/layout/Layout';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import { NotifyProvider } from './components/common/Notifier';
 
 import LoginPage from './pages/LoginPage';
 import ProductListPage from './pages/ProductListPage';
@@ -18,15 +19,17 @@ import AdminProductsPage from './pages/admin/AdminProductsPage';
 const theme = createTheme({
   palette: {
     primary: {
-      main: '#1976d2',
+      main: '#2f4ac0',
     },
     secondary: {
       main: '#dc004e',
     },
     background: {
-      default: '#f5f5f5',
+      default: '#f6f7fb',
     }
   },
+  shape: { borderRadius: 10 },
+  typography: { button: { textTransform: 'none', fontWeight: 600 }, h4: { fontWeight: 700 } },
 });
 
 const App = () => {
@@ -34,6 +37,7 @@ const App = () => {
     <ReactKeycloakProvider authClient={keycloak} initOptions={{ onLoad: 'check-sso' }}>
       <ThemeProvider theme={theme}>
         <CssBaseline />
+        <NotifyProvider>
         <CartProvider>
           <Router>
             <Layout>
@@ -63,6 +67,7 @@ const App = () => {
             </Layout>
           </Router>
         </CartProvider>
+        </NotifyProvider>
       </ThemeProvider>
     </ReactKeycloakProvider>
   );

@@ -7,11 +7,14 @@ import { Product } from '../types';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorAlert from '../components/common/ErrorAlert';
 import { useCart } from '../hooks/useCart';
+import { useNotify } from '../components/common/Notifier';
+import ProductImage from '../components/product/ProductImage';
 
 const ProductDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const notify = useNotify();
   
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -39,6 +42,7 @@ const ProductDetailPage: React.FC = () => {
 
   const handleAddToCart = () => {
     addToCart(product, quantity);
+    notify(`${product.name} added to cart`);
     navigate('/cart');
   };
 
@@ -55,27 +59,7 @@ const ProductDetailPage: React.FC = () => {
       <Paper elevation={0} sx={{ p: 4, border: '1px solid #e0e0e0' }}>
         <Grid container spacing={4}>
           <Grid item xs={12} md={6}>
-            <Box 
-              sx={{ 
-                width: '100%', 
-                paddingTop: '100%', 
-                backgroundColor: '#f5f5f5', 
-                position: 'relative',
-                borderRadius: 2
-              }}
-            >
-              <Typography 
-                color="text.secondary" 
-                sx={{ 
-                  position: 'absolute', 
-                  top: '50%', 
-                  left: '50%', 
-                  transform: 'translate(-50%, -50%)' 
-                }}
-              >
-                Image Placeholder
-              </Typography>
-            </Box>
+            <ProductImage name={product.name} height={360} />
           </Grid>
           
           <Grid item xs={12} md={6}>

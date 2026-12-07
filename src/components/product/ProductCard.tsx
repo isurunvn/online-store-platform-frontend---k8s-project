@@ -1,8 +1,10 @@
 import React from 'react';
-import { Card, CardMedia, CardContent, Typography, CardActions, Button, Chip, Box } from '@mui/material';
+import { Card, CardContent, Typography, CardActions, Button, Chip, Box } from '@mui/material';
 import { Product } from '../../types';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../hooks/useCart';
+import { useNotify } from '../common/Notifier';
+import ProductImage from './ProductImage';
 
 interface ProductCardProps {
   product: Product;
@@ -10,32 +12,11 @@ interface ProductCardProps {
 
 const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   const { addToCart } = useCart();
+  const notify = useNotify();
 
   return (
     <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <CardMedia
-        component="div"
-        sx={{
-          pt: '100%',
-          backgroundColor: '#e0e0e0',
-          position: 'relative'
-        }}
-      >
-        <Box
-          sx={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          <Typography color="text.secondary">Image Placeholder</Typography>
-        </Box>
-      </CardMedia>
+      <ProductImage name={product.name} height={160} />
       <CardContent sx={{ flexGrow: 1 }}>
         <Typography gutterBottom variant="h6" component="h2" noWrap>
           {product.name}
@@ -65,7 +46,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           size="small" 
           variant="contained" 
           disabled={product.stockQuantity === 0}
-          onClick={() => addToCart(product, 1)}
+          onClick={() => { addToCart(product, 1); notify(`${product.name} added to cart`); }}
           sx={{ ml: 'auto' }}
         >
           Add to Cart

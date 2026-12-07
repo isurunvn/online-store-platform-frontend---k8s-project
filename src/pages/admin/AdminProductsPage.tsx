@@ -1,199 +1,245 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Typography, Button, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, IconButton, Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem } from '@mui/material';
+import {
+  Box, Typography, Button, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  IconButton, Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem, Chip, Stack,
+  Alert, InputAdornment, Tooltip,
+} from '@mui/material';
 import { Edit, Delete, Add } from '@mui/icons-material';
 import { productService } from '../../api/services/productService';
+import { getErrorMessage } from '../../api/errors';
 import { Product, Category } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorAlert from '../../components/common/ErrorAlert';
+import { useNotify } from '../../components/common/Notifier';
+
+// Number boxes are kept as text while typing, and converted only on save.
+const emptyForm = { name: '', description: '', price: '', stockQuantity: '', categoryId: '' };
 
 const AdminProductsPage: React.FC = () => {
+  const notify = useNotify();
   const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
   const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [categoryName, setCategoryName] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const [openDialog, setOpenDialog] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [formData, setFormData] = useState<Partial<Product>>({
-    name: '', description: '', price: 0, stockQuantity: 0, categoryId: undefined
-  });
+  const [form, setForm] = useState(emptyForm);
+  const [submitted, setSubmitted] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const fetchProducts = async () => {
+  // Only the first load shows the spinner; later refreshes keep the page in place.
+  const refresh = async () => {
     try {
-      setLoading(true);
-      const [data, categoryData] = await Promise.all([productService.getProducts(0, 100), productService.getCategories()]);
-      setCategories(categoryData); // Fetch a bunch for admin view
-      setProducts(data.content);
+      const [productPage, categoryList] = await Promise.all([
+        productService.getProducts(0, 100),
+        productService.getCategories(),
+      ]);
+      setProducts(productPage.content);
+      setCategories(categoryList);
+      setLoadError(null);
     } catch (err) {
-      setError('Failed to fetch products');
+      setLoadError(getErrorMessage(err, 'Could not load the catalog'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchProducts();
+    refresh();
   }, []);
 
-  const handleOpenDialog = (product?: Product) => {
-    if (product) {
-      setEditingId(product.id);
-      setFormData(product);
-    } else {
-      setEditingId(null);
-      setFormData({ name: '', description: '', price: 0, stockQuantity: 0, categoryId: categories[0]?.id });
-    }
-    setOpenDialog(true);
-  };
-
-  const handleCloseDialog = () => {
-    setOpenDialog(false);
-  };
-
-  const handleSave = async () => {
-    if (!formData.categoryId || !formData.name?.trim() || !Number.isFinite(formData.price) || Number(formData.price) <= 0 || !Number.isInteger(formData.stockQuantity) || Number(formData.stockQuantity) < 0) {
-      setError('Enter a name, positive price, whole nonnegative stock, and select a category.');
-      return;
-    }
+  const createCategory = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = categoryName.trim();
+    if (!name) return;
+    setBusy(true);
     try {
-      if (editingId) {
-        await productService.updateProduct(editingId, formData);
-      } else {
-        await productService.createProduct(formData);
-      }
-      handleCloseDialog();
-      fetchProducts();
+      await productService.createCategory(name);
+      setCategoryName('');
+      notify(`Category "${name}" created`);
+      await refresh();
     } catch (err) {
-      setError('Failed to save product');
+      notify(getErrorMessage(err, 'Could not create the category'), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (window.confirm('Are you sure you want to delete this product?')) {
-      try {
-        await productService.deleteProduct(id);
-        fetchProducts();
-      } catch (err) {
-        setError('Failed to delete product');
-      }
+  const deleteCategory = async (category: Category) => {
+    if (!window.confirm(`Delete the category "${category.name}"?`)) return;
+    try {
+      await productService.deleteCategory(category.id);
+      notify(`Category "${category.name}" deleted`);
+      await refresh();
+    } catch (err) {
+      notify(getErrorMessage(err, 'Could not delete the category (is a product still using it?)'), 'error');
+    }
+  };
+
+  const openDialog = (product?: Product) => {
+    setEditingId(product?.id ?? null);
+    setForm(product
+      ? {
+          name: product.name,
+          description: product.description ?? '',
+          price: String(product.price),
+          stockQuantity: String(product.stockQuantity),
+          categoryId: String(product.categoryId),
+        }
+      : { ...emptyForm, categoryId: String(categories[0]?.id ?? '') });
+    setSubmitted(false);
+    setSaveError(null);
+    setDialogOpen(true);
+  };
+
+  const errors = {
+    name: form.name.trim() ? '' : 'Name is required',
+    price: Number(form.price) > 0 ? '' : 'Enter a price greater than 0',
+    stockQuantity: /^\d+$/.test(form.stockQuantity) ? '' : 'Enter a whole number, 0 or more',
+    categoryId: form.categoryId ? '' : 'Choose a category',
+  };
+
+  const field = (key: keyof typeof emptyForm) => ({
+    value: form[key],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setForm((current) => ({ ...current, [key]: e.target.value })),
+    error: submitted && !!errors[key as keyof typeof errors],
+    helperText: submitted ? errors[key as keyof typeof errors] : '',
+    fullWidth: true,
+  });
+
+  const saveProduct = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSubmitted(true);
+    if (Object.values(errors).some(Boolean)) return;
+
+    const payload = {
+      name: form.name.trim(),
+      description: form.description.trim(),
+      price: Number(form.price),
+      stockQuantity: Number(form.stockQuantity),
+      categoryId: Number(form.categoryId),
+    };
+    setBusy(true);
+    setSaveError(null);
+    try {
+      if (editingId) await productService.updateProduct(editingId, payload);
+      else await productService.createProduct(payload);
+      setDialogOpen(false);
+      notify(editingId ? 'Product updated' : 'Product added');
+      await refresh();
+    } catch (err) {
+      setSaveError(getErrorMessage(err, 'Could not save the product'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteProduct = async (product: Product) => {
+    if (!window.confirm(`Delete "${product.name}"?`)) return;
+    try {
+      await productService.deleteProduct(product.id);
+      notify('Product deleted');
+      await refresh();
+    } catch (err) {
+      notify(getErrorMessage(err, 'Could not delete the product'), 'error');
     }
   };
 
   if (loading) return <LoadingSpinner />;
 
   return (
-    <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={4}>
-        <Typography variant="h4" component="h1">
-          Manage Products
-        </Typography>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<Add />}
-          onClick={() => handleOpenDialog()}
-        >
-          Add Product
-        </Button>
-      </Box>
+    <Stack spacing={3}>
+      <Typography variant="h4" component="h1">Manage Products</Typography>
+      {loadError && <ErrorAlert message={loadError} />}
 
-      {error && <ErrorAlert message={error} />}
+      <Paper sx={{ p: 3 }}>
+        <Typography variant="h6" gutterBottom>1. Categories</Typography>
+        <Box component="form" onSubmit={createCategory} display="flex" gap={2} flexWrap="wrap" mb={2}>
+          <TextField size="small" label="New category name" value={categoryName}
+            onChange={(e) => setCategoryName(e.target.value)} />
+          <Button type="submit" variant="contained" disabled={busy || !categoryName.trim()}>
+            Create category
+          </Button>
+        </Box>
+        {categories.length === 0
+          ? <Typography color="text.secondary">No categories yet. Create one before adding a product.</Typography>
+          : (
+            <Box display="flex" gap={1} flexWrap="wrap">
+              {categories.map((c) => <Chip key={c.id} label={c.name} onDelete={() => deleteCategory(c)} />)}
+            </Box>
+          )}
+      </Paper>
 
-      <Box display="flex" gap={2} mb={3}>
-        <TextField label="New category" value={categoryName} onChange={e => setCategoryName(e.target.value)} />
-        <Button disabled={!categoryName.trim()} onClick={async () => {
-          try {
-            await productService.createCategory(categoryName.trim());
-            setCategoryName('');
-            await fetchProducts();
-          } catch { setError('Failed to create category'); }
-        }}>Create Category</Button>
-      </Box>
-
-      <TableContainer component={Paper}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>ID</TableCell>
-              <TableCell>Name</TableCell>
-              <TableCell>Price</TableCell>
-              <TableCell>Stock</TableCell>
-              <TableCell>Category</TableCell>
-              <TableCell align="right">Actions</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {products.map((product) => (
-              <TableRow key={product.id}>
-                <TableCell>{product.id}</TableCell>
-                <TableCell>{product.name}</TableCell>
-                <TableCell>${product.price.toFixed(2)}</TableCell>
-                <TableCell>{product.stockQuantity}</TableCell>
-                <TableCell>{product.categoryName || product.categoryId}</TableCell>
-                <TableCell align="right">
-                  <IconButton color="primary" onClick={() => handleOpenDialog(product)}>
-                    <Edit />
-                  </IconButton>
-                  <IconButton color="error" onClick={() => handleDelete(product.id)}>
-                    <Delete />
-                  </IconButton>
-                </TableCell>
+      <Paper sx={{ p: 3 }}>
+        <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+          <Typography variant="h6">2. Products</Typography>
+          <Button variant="contained" startIcon={<Add />} onClick={() => openDialog()} disabled={categories.length === 0}>
+            Add product
+          </Button>
+        </Box>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Name</TableCell>
+                <TableCell>Category</TableCell>
+                <TableCell align="right">Price</TableCell>
+                <TableCell align="right">Stock</TableCell>
+                <TableCell align="right">Actions</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+            </TableHead>
+            <TableBody>
+              {products.length === 0 && (
+                <TableRow><TableCell colSpan={5} align="center">No products yet.</TableCell></TableRow>
+              )}
+              {products.map((product) => (
+                <TableRow key={product.id} hover>
+                  <TableCell>{product.name}</TableCell>
+                  <TableCell>{product.categoryName || product.categoryId}</TableCell>
+                  <TableCell align="right">${product.price.toFixed(2)}</TableCell>
+                  <TableCell align="right">{product.stockQuantity}</TableCell>
+                  <TableCell align="right">
+                    <Tooltip title="Edit">
+                      <IconButton color="primary" aria-label={`Edit ${product.name}`} onClick={() => openDialog(product)}><Edit /></IconButton>
+                    </Tooltip>
+                    <Tooltip title="Delete">
+                      <IconButton color="error" aria-label={`Delete ${product.name}`} onClick={() => deleteProduct(product)}><Delete /></IconButton>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
 
-      <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>{editingId ? 'Edit Product' : 'Add New Product'}</DialogTitle>
-        <DialogContent>
-          <Box display="flex" flexDirection="column" gap={2} mt={2}>
-            <TextField
-              label="Name"
-              fullWidth
-              value={formData.name || ''}
-              onChange={e => setFormData({...formData, name: e.target.value})}
-            />
-            <TextField
-              label="Description"
-              fullWidth
-              multiline rows={3}
-              value={formData.description || ''}
-              onChange={e => setFormData({...formData, description: e.target.value})}
-            />
-            <TextField
-              label="Price"
-              type="number"
-              fullWidth
-              value={formData.price || 0}
-              onChange={e => setFormData({...formData, price: parseFloat(e.target.value)})}
-            />
-            <TextField
-              label="Stock Quantity"
-              type="number"
-              fullWidth
-              value={formData.stockQuantity || 0}
-              onChange={e => setFormData({...formData, stockQuantity: parseInt(e.target.value)})}
-            />
-            <TextField
-              select
-              label="Category"
-              fullWidth
-              value={formData.categoryId || ''}
-              onChange={e => setFormData({...formData, categoryId: Number(e.target.value)})}
-            >
-              {categories.map(category => <MenuItem key={category.id} value={category.id}>{category.name}</MenuItem>)}
-            </TextField>
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
-          <Button onClick={handleSave} variant="contained" color="primary">Save</Button>
-        </DialogActions>
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
+        <Box component="form" onSubmit={saveProduct} noValidate>
+          <DialogTitle>{editingId ? 'Edit product' : 'Add product'}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} mt={1}>
+              {saveError && <Alert severity="error">{saveError}</Alert>}
+              <TextField label="Name" autoFocus {...field('name')} />
+              <TextField label="Description" multiline rows={3} {...field('description')} />
+              <TextField label="Price" type="number" inputProps={{ min: 0, step: '0.01' }}
+                InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }} {...field('price')} />
+              <TextField label="Stock quantity" type="number" inputProps={{ min: 0, step: 1 }} {...field('stockQuantity')} />
+              <TextField select label="Category" {...field('categoryId')}>
+                {categories.map((c) => <MenuItem key={c.id} value={String(c.id)}>{c.name}</MenuItem>)}
+              </TextField>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving...' : 'Save'}</Button>
+          </DialogActions>
+        </Box>
       </Dialog>
-    </Box>
+    </Stack>
   );
 };
 
