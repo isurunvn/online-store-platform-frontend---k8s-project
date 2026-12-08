@@ -44,6 +44,6 @@ Unique SHA/run/attempt tags avoid retry collisions; deploy only the printed dige
 Keep main protected and review the scan results before using the manual publish
 button. This small workflow does not implement cross-workflow provenance enforcement.
 
-Dependabot proposes weekly dependency, Docker and Action updates, with a small PR
-limit. Automatic publication/promotion, GitHub Apps, signing, SBOM, attestations,
+Dependency updates are done by hand (Dependabot is turned off for now).
+Automatic publication/promotion, GitHub Apps, signing, SBOM, attestations,
 release automation and cluster access from CI are intentionally omitted.
