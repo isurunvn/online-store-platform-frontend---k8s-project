@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { AppBar, Toolbar, Typography, Button, IconButton, Badge, Box, Menu, MenuItem } from '@mui/material';
-import { ShoppingCart, Menu as MenuIcon, AccountCircle } from '@mui/icons-material';
-import { Link, useNavigate } from 'react-router-dom';
+import { AppBar, Toolbar, Typography, Button, IconButton, Badge, Box, Menu, MenuItem, Drawer, List, ListItemButton, ListItemText, Divider } from '@mui/material';
+import { ShoppingCart, Menu as MenuIcon, AccountCircle, Storefront } from '@mui/icons-material';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useCart } from '../../hooks/useCart';
 
@@ -9,84 +9,76 @@ const Navbar: React.FC = () => {
   const { isAuthenticated, login, logout, isAdmin, tokenParsed } = useAuth();
   const { totalItems } = useCart();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const handleMenu = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget);
-  };
+  const links = [
+    { to: '/products', label: 'Products', show: true },
+    { to: '/orders', label: 'My orders', show: isAuthenticated },
+    { to: '/admin', label: 'Admin', show: isAdmin },
+  ].filter((link) => link.show);
 
-  const handleClose = () => {
+  const isActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
+
+  const go = (path: string) => {
     setAnchorEl(null);
+    navigate(path);
   };
 
   return (
-    <AppBar position="static">
+    <AppBar position="sticky">
       <Toolbar>
-        <IconButton
-          size="large"
-          edge="start"
-          color="inherit"
-          aria-label="menu"
-          sx={{ mr: 2, display: { sm: 'none' } }}
-        >
+        <IconButton edge="start" color="inherit" aria-label="Open menu" onClick={() => setDrawerOpen(true)}
+          sx={{ mr: 1, display: { sm: 'none' } }}>
           <MenuIcon />
         </IconButton>
-        
-        <Typography variant="h6" component={Link} to="/" sx={{ flexGrow: 1, textDecoration: 'none', color: 'inherit' }}>
-          Online Store
-        </Typography>
+        <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+          <List sx={{ width: 240 }} onClick={() => setDrawerOpen(false)}>
+            {links.map((link) => (
+              <ListItemButton key={link.to} component={Link} to={link.to} selected={isActive(link.to)}>
+                <ListItemText primary={link.label} />
+              </ListItemButton>
+            ))}
+          </List>
+        </Drawer>
 
-        <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-          <Button color="inherit" component={Link} to="/products">Products</Button>
-          {isAuthenticated && (
-            <Button color="inherit" component={Link} to="/orders">Orders</Button>
-          )}
-          {isAdmin && (
-            <Button color="inherit" component={Link} to="/admin/products">Admin Panel</Button>
-          )}
+        <Box component={Link} to="/" display="flex" alignItems="center" gap={1} flexGrow={1}
+          sx={{ textDecoration: 'none', color: 'inherit' }}>
+          <Storefront />
+          <Typography variant="h6">Online Store</Typography>
         </Box>
 
-        <IconButton color="inherit" component={Link} to="/cart" sx={{ ml: 2, mr: 2 }}>
+        <Box sx={{ display: { xs: 'none', sm: 'flex' }, gap: 1 }}>
+          {links.map((link) => (
+            <Button key={link.to} color="inherit" component={Link} to={link.to}
+              sx={{ bgcolor: isActive(link.to) ? 'rgba(255,255,255,0.18)' : 'transparent' }}>
+              {link.label}
+            </Button>
+          ))}
+        </Box>
+
+        <IconButton color="inherit" aria-label={`Cart with ${totalItems} items`} component={Link} to="/cart" sx={{ mx: 1 }}>
           <Badge badgeContent={totalItems} color="secondary">
             <ShoppingCart />
           </Badge>
         </IconButton>
 
         {isAuthenticated ? (
-          <div>
-            <IconButton
-              size="large"
-              aria-label="account of current user"
-              aria-controls="menu-appbar"
-              aria-haspopup="true"
-              onClick={handleMenu}
-              color="inherit"
-            >
+          <>
+            <IconButton aria-label="Account menu" onClick={(e) => setAnchorEl(e.currentTarget)} color="inherit">
               <AccountCircle />
             </IconButton>
-            <Menu
-              id="menu-appbar"
-              anchorEl={anchorEl}
-              anchorOrigin={{
-                vertical: 'bottom',
-                horizontal: 'right',
-              }}
-              keepMounted
-              transformOrigin={{
-                vertical: 'top',
-                horizontal: 'right',
-              }}
-              open={Boolean(anchorEl)}
-              onClose={handleClose}
-            >
+            <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
               <MenuItem disabled>{tokenParsed?.preferred_username}</MenuItem>
-              <MenuItem onClick={() => { handleClose(); navigate('/profile'); }}>Profile</MenuItem>
-              <MenuItem onClick={() => { handleClose(); logout(); }}>Logout</MenuItem>
+              <Divider />
+              <MenuItem onClick={() => go('/profile')}>Profile</MenuItem>
+              <MenuItem onClick={() => { setAnchorEl(null); logout(); }}>Logout</MenuItem>
             </Menu>
-          </div>
+          </>
         ) : (
-          <Button color="inherit" onClick={() => login()}>Login</Button>
+          <Button color="inherit" variant="outlined" onClick={() => login()}>Login</Button>
         )}
       </Toolbar>
     </AppBar>

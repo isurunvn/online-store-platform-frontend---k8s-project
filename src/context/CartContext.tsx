@@ -1,21 +1,12 @@
-import React, { createContext, useReducer, useEffect, ReactNode } from 'react';
+import React, { createContext, useEffect, useState, ReactNode } from 'react';
 import { CartItem, Product } from '../types';
-
-interface CartState {
-  items: CartItem[];
-}
-
-type CartAction =
-  | { type: 'ADD_ITEM'; payload: { product: Product; quantity: number } }
-  | { type: 'REMOVE_ITEM'; payload: number } // productId
-  | { type: 'UPDATE_QUANTITY'; payload: { productId: number; quantity: number } }
-  | { type: 'CLEAR_CART' };
 
 interface CartContextProps {
   cartItems: CartItem[];
   addToCart: (product: Product, quantity: number) => void;
   removeFromCart: (productId: number) => void;
   updateQuantity: (productId: number, quantity: number) => void;
+  refreshProducts: (latest: Product[], missingIds: number[]) => void;
   clearCart: () => void;
   totalItems: number;
   totalPrice: number;
@@ -23,82 +14,57 @@ interface CartContextProps {
 
 export const CartContext = createContext<CartContextProps | undefined>(undefined);
 
-const cartReducer = (state: CartState, action: CartAction): CartState => {
-  switch (action.type) {
-    case 'ADD_ITEM': {
-      const existingItemIndex = state.items.findIndex(
-        item => item.product.id === action.payload.product.id
-      );
-      if (existingItemIndex >= 0) {
-        return { ...state, items: state.items.map((item, index) => index === existingItemIndex
-          ? { ...item, quantity: Math.min(action.payload.product.stockQuantity, item.quantity + action.payload.quantity) }
-          : item) };
-      }
-      return { ...state, items: [...state.items, action.payload] };
-    }
-    case 'REMOVE_ITEM':
-      return {
-        ...state,
-        items: state.items.filter(item => item.product.id !== action.payload)
-      };
-    case 'UPDATE_QUANTITY':
-      return {
-        ...state,
-        items: state.items.map(item =>
-          item.product.id === action.payload.productId
-            ? { ...item, quantity: Math.max(1, Math.min(item.product.stockQuantity, action.payload.quantity)) }
-            : item
-        )
-      };
-    case 'CLEAR_CART':
-      return { ...state, items: [] };
-    default:
-      return state;
+const STORAGE_KEY = 'online-store-cart';
+const clamp = (quantity: number, stock: number) => Math.max(1, Math.min(stock, quantity));
+
+const loadCart = (): CartItem[] => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter((item) => item?.product && Number.isInteger(item.quantity) && item.quantity > 0) : [];
+  } catch {
+    return [];
   }
 };
 
 export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [state, dispatch] = useReducer(cartReducer, { items: [] }, () => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem('online-store-cart') || '[]');
-      return { items: Array.isArray(saved) ? saved.filter(item => item?.product && Number.isInteger(item.quantity) && item.quantity > 0) : [] };
-    } catch { return { items: [] }; }
-  });
+  const [items, setItems] = useState<CartItem[]>(loadCart);
+
+  // Kept in localStorage so the cart survives closing the tab and the sign-in redirect.
   useEffect(() => {
-    sessionStorage.setItem('online-store-cart', JSON.stringify(state.items));
-  }, [state.items]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  }, [items]);
 
-  const addToCart = (product: Product, quantity: number) => {
-    dispatch({ type: 'ADD_ITEM', payload: { product, quantity } });
-  };
+  const addToCart = (product: Product, quantity: number) =>
+    setItems((current) => {
+      const existing = current.find((item) => item.product.id === product.id);
+      if (!existing) return [...current, { product, quantity: clamp(quantity, product.stockQuantity) }];
+      return current.map((item) =>
+        item === existing ? { product, quantity: clamp(item.quantity + quantity, product.stockQuantity) } : item);
+    });
 
-  const removeFromCart = (productId: number) => {
-    dispatch({ type: 'REMOVE_ITEM', payload: productId });
-  };
+  const removeFromCart = (productId: number) =>
+    setItems((current) => current.filter((item) => item.product.id !== productId));
 
-  const updateQuantity = (productId: number, quantity: number) => {
-    dispatch({ type: 'UPDATE_QUANTITY', payload: { productId, quantity } });
-  };
+  const updateQuantity = (productId: number, quantity: number) =>
+    setItems((current) => current.map((item) =>
+      item.product.id === productId ? { ...item, quantity: clamp(quantity, item.product.stockQuantity) } : item));
 
-  const clearCart = () => {
-    dispatch({ type: 'CLEAR_CART' });
-  };
+  // Brings saved prices and stock up to date, and drops products that no longer exist.
+  const refreshProducts = React.useCallback((latest: Product[], missingIds: number[]) =>
+    setItems((current) => current
+      .filter((item) => !missingIds.includes(item.product.id))
+      .map((item) => {
+        const product = latest.find((p) => p.id === item.product.id) ?? item.product;
+        return { product, quantity: Math.min(item.quantity, Math.max(product.stockQuantity, 1)) };
+      })), []);
 
-  const totalItems = state.items.reduce((sum, item) => sum + item.quantity, 0);
-  const totalPrice = state.items.reduce((sum, item) => sum + (item.product.price * item.quantity), 0);
+  const clearCart = () => setItems([]);
+
+  const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
+  const totalPrice = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
 
   return (
-    <CartContext.Provider
-      value={{
-        cartItems: state.items,
-        addToCart,
-        removeFromCart,
-        updateQuantity,
-        clearCart,
-        totalItems,
-        totalPrice
-      }}
-    >
+    <CartContext.Provider value={{ cartItems: items, addToCart, removeFromCart, updateQuantity, refreshProducts, clearCart, totalItems, totalPrice }}>
       {children}
     </CartContext.Provider>
   );

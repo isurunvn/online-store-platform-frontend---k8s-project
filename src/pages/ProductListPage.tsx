@@ -1,71 +1,104 @@
 import React, { useEffect, useState } from 'react';
-import { Typography, Box, Pagination, TextField } from '@mui/material';
+import { Box, Chip, FormControlLabel, InputAdornment, MenuItem, Pagination, Paper, Switch, TextField, Typography, Button } from '@mui/material';
+import { Search, SearchOff } from '@mui/icons-material';
+import { useSearchParams } from 'react-router-dom';
 import ProductGrid from '../components/product/ProductGrid';
 import { productService } from '../api/services/productService';
-import { Product, PagedResponse } from '../types';
+import { getErrorMessage } from '../api/errors';
+import { Category, PagedResponse, Product } from '../types';
 import ErrorAlert from '../components/common/ErrorAlert';
+import LoadingSpinner from '../components/common/LoadingSpinner';
+import EmptyState from '../components/common/EmptyState';
+
+const PAGE_SIZE = 12;
 
 const ProductListPage: React.FC = () => {
-  const [productsPage, setProductsPage] = useState<PagedResponse<Product> | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState<number>(0);
-  const [search, setSearch] = useState<string>('');
+  // Filters live in the URL, so the back button and shared links keep them.
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const categoryId = Number(params.get('category')) || undefined;
+  const inStock = params.get('inStock') === 'true';
+  const sort = params.get('sort') ?? 'name,asc';
+  const page = Number(params.get('page')) || 1;
 
-  const fetchProducts = async (pageNumber: number) => {
-    try {
-      setLoading(true);
-      const data = await productService.getProducts(pageNumber, 12);
-      setProductsPage(data);
-      setError(null);
-    } catch (err) {
-      setError('Failed to fetch products');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [text, setText] = useState(search);
+  const [result, setResult] = useState<PagedResponse<Product> | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const setParam = (key: string, value: string) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      if (key !== 'page') next.delete('page');
+      return next;
+    }, { replace: true });
 
   useEffect(() => {
-    fetchProducts(page);
-  }, [page]);
+    productService.getCategories().then(setCategories).catch(() => setCategories([]));
+  }, []);
 
-  const handlePageChange = (_event: React.ChangeEvent<unknown>, value: number) => {
-    setPage(value - 1);
-  };
+  // Wait for a pause in typing before searching.
+  useEffect(() => {
+    if (text.trim() === search) return;
+    const timer = setTimeout(() => setParam('q', text.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [text, search]);
 
-  const filteredProducts = productsPage?.content.filter(p => 
-    p.name.toLowerCase().includes(search.toLowerCase()) || 
-    p.description.toLowerCase().includes(search.toLowerCase())
-  ) || [];
+  useEffect(() => {
+    let stale = false;
+    productService.getProducts(page - 1, PAGE_SIZE, { search, categoryId, inStock, sort })
+      .then((data) => { if (!stale) { setResult(data); setError(null); } })
+      .catch((err) => { if (!stale) setError(getErrorMessage(err, 'Could not load products')); });
+    return () => { stale = true; };
+  }, [search, categoryId, inStock, sort, page]);
+
+  const filtered = Boolean(search || categoryId || inStock);
+  const clear = () => { setText(''); setParams({}, { replace: true }); };
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={4}>
-        <Typography variant="h4" component="h1">
-          Products
-        </Typography>
-        <TextField
-          label="Search Products"
-          variant="outlined"
-          size="small"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+      <Paper sx={{ p: { xs: 3, md: 5 }, mb: 3, border: 0, color: 'common.white', background: 'linear-gradient(120deg, #27358f, #5566d6)' }}>
+        <Typography variant="h4" component="h1">Find your next favourite thing</Typography>
+        <Typography sx={{ opacity: 0.85, mt: 1 }}>Browse the catalog, add to your cart and check out in a minute.</Typography>
+      </Paper>
+
+      <Box display="flex" gap={2} flexWrap="wrap" alignItems="center" mb={2}>
+        <TextField size="small" placeholder="Search products" value={text} onChange={(e) => setText(e.target.value)}
+          inputProps={{ 'aria-label': 'Search products' }} sx={{ flex: 1, minWidth: 220, bgcolor: 'common.white' }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><Search /></InputAdornment> }} />
+        <TextField select size="small" label="Sort by" value={sort} onChange={(e) => setParam('sort', e.target.value)} sx={{ minWidth: 190, bgcolor: 'common.white' }}>
+          <MenuItem value="name,asc">Name</MenuItem>
+          <MenuItem value="price,asc">Price: low to high</MenuItem>
+          <MenuItem value="price,desc">Price: high to low</MenuItem>
+          <MenuItem value="createdAt,desc">Newest</MenuItem>
+        </TextField>
+        <FormControlLabel label="In stock only" control={<Switch checked={inStock} onChange={(e) => setParam('inStock', e.target.checked ? 'true' : '')} />} />
       </Box>
 
+      {categories.length > 0 && (
+        <Box display="flex" gap={1} flexWrap="wrap" mb={3}>
+          <Chip label="All" color={!categoryId ? 'primary' : 'default'} onClick={() => setParam('category', '')} />
+          {categories.map((category) => (
+            <Chip key={category.id} label={category.name} color={categoryId === category.id ? 'primary' : 'default'}
+              onClick={() => setParam('category', String(category.id))} />
+          ))}
+        </Box>
+      )}
+
       {error && <ErrorAlert message={error} />}
+      {!result && !error && <LoadingSpinner />}
 
-      <ProductGrid products={filteredProducts} loading={loading} />
+      {result && result.content.length === 0 && (
+        <EmptyState icon={<SearchOff />} title={filtered ? 'Nothing matches those filters' : 'The store has no products yet'}
+          action={filtered ? <Button variant="outlined" onClick={clear}>Clear filters</Button> : undefined} />
+      )}
+      {result && <ProductGrid products={result.content} />}
 
-      {productsPage && productsPage.totalPages > 1 && (
+      {result && result.totalPages > 1 && (
         <Box display="flex" justifyContent="center" mt={4}>
-          <Pagination 
-            count={productsPage.totalPages} 
-            page={page + 1} 
-            onChange={handlePageChange} 
-            color="primary" 
-          />
+          <Pagination count={result.totalPages} page={page} onChange={(_e, value) => setParam('page', String(value))} color="primary" />
         </Box>
       )}
     </Box>

@@ -1,127 +1,85 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Chip, Collapse, IconButton } from '@mui/material';
-import { KeyboardArrowDown, KeyboardArrowUp } from '@mui/icons-material';
+import { Link } from 'react-router-dom';
+import { Box, Button, Divider, Paper, Step, StepLabel, Stepper, Typography } from '@mui/material';
+import { ReceiptLongOutlined } from '@mui/icons-material';
 import { orderService } from '../api/services/orderService';
-import { Order } from '../types';
+import { getErrorMessage } from '../api/errors';
+import { Order, OrderStatus } from '../types';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorAlert from '../components/common/ErrorAlert';
+import EmptyState from '../components/common/EmptyState';
+import StatusChip, { statusLabel } from '../components/common/StatusChip';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import { useNotify } from '../components/common/Notifier';
+import { formatDate, formatPrice } from '../format';
 
-const OrderRow: React.FC<{ order: Order }> = ({ order }) => {
-  const [open, setOpen] = useState(false);
+const steps: OrderStatus[] = ['PENDING', 'CONFIRMED', 'SHIPPED', 'DELIVERED'];
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'PENDING': return 'warning';
-      case 'COMPLETED': return 'success';
-      case 'CANCELLED': return 'error';
-      default: return 'default';
+const OrdersPage: React.FC = () => {
+  const notify = useNotify();
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<Order | null>(null);
+
+  useEffect(() => {
+    orderService.getMyOrders().then(setOrders).catch((err) => setError(getErrorMessage(err, 'Could not load your orders')));
+  }, []);
+
+  const cancel = async (order: Order) => {
+    try {
+      const updated = await orderService.cancelOrder(order.id);
+      setOrders((current) => current?.map((o) => (o.id === updated.id ? updated : o)) ?? null);
+      notify(`Order #${order.id} cancelled`);
+    } catch (err) {
+      notify(getErrorMessage(err, 'Could not cancel the order'), 'error');
     }
   };
 
-  return (
-    <React.Fragment>
-      <TableRow sx={{ '& > *': { borderBottom: 'unset' } }}>
-        <TableCell>
-          <IconButton size="small" onClick={() => setOpen(!open)}>
-            {open ? <KeyboardArrowUp /> : <KeyboardArrowDown />}
-          </IconButton>
-        </TableCell>
-        <TableCell>{order.id}</TableCell>
-        <TableCell>{new Date(order.createdAt).toLocaleDateString()}</TableCell>
-        <TableCell>
-          <Chip label={order.orderStatus} color={getStatusColor(order.orderStatus) as any} size="small" />
-        </TableCell>
-        <TableCell align="right">${order.totalAmount.toFixed(2)}</TableCell>
-      </TableRow>
-      <TableRow>
-        <TableCell style={{ paddingBottom: 0, paddingTop: 0 }} colSpan={5}>
-          <Collapse in={open} timeout="auto" unmountOnExit>
-            <Box sx={{ margin: 1 }}>
-              <Typography variant="h6" gutterBottom component="div">
-                Order Items
-              </Typography>
-              <Table size="small" aria-label="purchases">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Product ID</TableCell>
-                    <TableCell align="right">Quantity</TableCell>
-                    <TableCell align="right">Unit Price</TableCell>
-                    <TableCell align="right">Subtotal</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {order.orderItems.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell component="th" scope="row">{item.productId}</TableCell>
-                      <TableCell align="right">{item.quantity}</TableCell>
-                      <TableCell align="right">${item.unitPrice.toFixed(2)}</TableCell>
-                      <TableCell align="right">
-                        ${(item.quantity * item.unitPrice).toFixed(2)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Box>
-          </Collapse>
-        </TableCell>
-      </TableRow>
-    </React.Fragment>
-  );
-};
-
-const OrdersPage: React.FC = () => {
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const fetchOrders = async () => {
-      try {
-        const data = await orderService.getMyOrders();
-        // Assuming API returns array or page format depending on impl, let's treat it as array here
-        setOrders(Array.isArray(data) ? data : (data as any).content || []);
-      } catch (err) {
-        setError('Failed to fetch your orders.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchOrders();
-  }, []);
-
-  if (loading) return <LoadingSpinner />;
+  if (error) return <ErrorAlert message={error} />;
+  if (!orders) return <LoadingSpinner />;
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        My Orders
-      </Typography>
-
-      {error && <ErrorAlert message={error} />}
-
-      {orders.length === 0 && !error ? (
-        <Typography color="text.secondary">You haven't placed any orders yet.</Typography>
-      ) : (
-        <TableContainer component={Paper}>
-          <Table aria-label="collapsible table">
-            <TableHead>
-              <TableRow>
-                <TableCell />
-                <TableCell>Order ID</TableCell>
-                <TableCell>Date</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell align="right">Total</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {orders.map((order) => (
-                <OrderRow key={order.id} order={order} />
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+      <Typography variant="h4" component="h1" gutterBottom>My orders</Typography>
+      {orders.length === 0 && (
+        <EmptyState icon={<ReceiptLongOutlined />} title="No orders yet"
+          action={<Button variant="contained" component={Link} to="/products">Start shopping</Button>} />
       )}
+      {orders.map((order) => (
+        <Paper key={order.id} sx={{ p: 3, mb: 2 }}>
+          <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+            <Box>
+              <Typography variant="h6">Order #{order.id}</Typography>
+              <Typography variant="body2" color="text.secondary">Placed {formatDate(order.createdAt)}</Typography>
+            </Box>
+            <StatusChip status={order.orderStatus} />
+          </Box>
+
+          {order.orderStatus !== 'CANCELLED' && (
+            <Stepper activeStep={steps.indexOf(order.orderStatus) + 1} alternativeLabel sx={{ my: 2 }}>
+              {steps.map((step) => <Step key={step}><StepLabel>{step === 'PENDING' ? 'Placed' : statusLabel(step)}</StepLabel></Step>)}
+            </Stepper>
+          )}
+
+          <Divider sx={{ my: 2 }} />
+          {order.orderItems.map((item) => (
+            <Box key={item.id} display="flex" justifyContent="space-between" py={0.5}>
+              <Typography>{item.quantity} × {item.productName || `Product #${item.productId}`}</Typography>
+              <Typography>{formatPrice(item.quantity * item.unitPrice)}</Typography>
+            </Box>
+          ))}
+          <Divider sx={{ my: 2 }} />
+          <Box display="flex" justifyContent="space-between" flexWrap="wrap" gap={1}>
+            <Typography variant="body2" color="text.secondary">{order.shippingAddress && `Delivering to ${order.shippingAddress}`}</Typography>
+            <Typography fontWeight={700}>Total {formatPrice(order.totalAmount)}</Typography>
+          </Box>
+          {order.nextStatuses.includes('CANCELLED') && (
+            <Button color="error" sx={{ mt: 1 }} onClick={() => setCancelling(order)}>Cancel order</Button>
+          )}
+        </Paper>
+      ))}
+      <ConfirmDialog open={!!cancelling} title={`Cancel order #${cancelling?.id}?`} message="The items go back into stock. This cannot be undone."
+        confirmLabel="Cancel order" onClose={() => setCancelling(null)} onConfirm={() => cancelling && cancel(cancelling)} />
     </Box>
   );
 };

@@ -1,0 +1,4 @@
+# No vulnerability exceptions are approved.
+# Any addition needs a reviewed PR with an exact CVE, package PURL or file path,
+# owner, reason/mitigation in statement, and a short expired_at date.
+vulnerabilities: []

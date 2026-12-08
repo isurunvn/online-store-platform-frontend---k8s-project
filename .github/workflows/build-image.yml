@@ -1,94 +1,109 @@
-name: Build ARM64 frontend image for OCIR
-
-# Publishing is an explicit first-rollout action. A push alone does not run it.
+name: Build ARM64 frontend image for GHCR
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
+  packages: write
 concurrency:
-  group: frontend-ocir-${{ github.ref }}
+  group: frontend-ghcr-k3s
   cancel-in-progress: false
-
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/k3s-vm'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: prod
-    env:
-      OCIR_REGISTRY: ${{ vars.OCIR_REGISTRY }}
-      OCIR_NAMESPACE: ${{ vars.OCIR_NAMESPACE }}
-      OCIR_REPOSITORY: ${{ vars.OCIR_REPOSITORY }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Validate registry settings
-        id: image
+    timeout-minutes: 40
+    defaults:
+      run:
         shell: bash
-        env:
-          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
-          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
-        run: |
-          set -euo pipefail
-          for name in OCIR_REGISTRY OCIR_NAMESPACE OCIR_REPOSITORY OCIR_USERNAME OCIR_AUTH_TOKEN; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing ${name}. Configure the repository Actions settings documented in README.md."
-              exit 1
-            fi
-          done
-          if [[ "$OCIR_REGISTRY" == *"://"* || "$OCIR_REGISTRY" == */* ]]; then
-            echo "::error::OCIR_REGISTRY must be a hostname, for example phx.ocir.io."
-            exit 1
-          fi
-          echo "tag=${OCIR_REGISTRY}/${OCIR_NAMESPACE}/${OCIR_REPOSITORY}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-
-      - name: Log in to the existing OCIR registry
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+    env:
+      IMAGE_REPO: ghcr.io/isurunvn/online-store-frontend
+      GITOPS_FILE: apps/frontend/base/deployment.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ${{ env.OCIR_REGISTRY }}
-          username: ${{ secrets.OCIR_USERNAME }}
-          password: ${{ secrets.OCIR_AUTH_TOKEN }}
-
-      - name: Build and publish ARM64 image
-        id: build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history for secrets
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/gitleaks.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git . --redact --no-banner
+      - name: Choose a unique tag
+        run: |
+          echo "IMAGE_TAG=$IMAGE_REPO:sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.38.1
+          driver: docker-container
+      - name: Build one ARM64 archive (Dockerfile also runs application tests)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ./Dockerfile
           platforms: linux/arm64
-          push: true
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+          tags: ${{ env.IMAGE_TAG }}
+          labels: org.opencontainers.image.source=https://github.com/isurunvn/online-store-platform-frontend---k8s-project
           pull: true
-          tags: ${{ steps.image.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=frontend-arm64
-          cache-to: type=gha,mode=max,scope=frontend-arm64
-          # Publish a straightforward image manifest for this first OCIR rollout.
+          push: false
           provenance: false
           sbom: false
-
-      - name: Record image for the GitOps rollout
-        shell: bash
-        env:
-          IMAGE_TAG: ${{ steps.image.outputs.tag }}
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: v0.76.1
+      - name: Scan the exact archive before allowing publication
         run: |
-          set -euo pipefail
+          REPORT="$RUNNER_TEMP/image-scan.json"
+          trivy image --input "$RUNNER_TEMP/image.tar" --scanners vuln --ignorefile .trivyignore.yaml --format json --output "$REPORT"
+          jq -r '.Results[]? | .Vulnerabilities[]? | [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "unfixed")] | @tsv' "$REPORT"
+          if ! jq -e '[.Results[]? | .Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL") | select((.FixedVersion // "") != "")] | length == 0' "$REPORT" > /dev/null; then
+            echo '::error::Fixable High/Critical vulnerabilities detected. Fix dependencies or request a narrow reviewed exception.'
+            exit 1
+          fi
+      - name: Load the scanned archive and verify its platform
+        run: |
+          docker load --input "$RUNNER_TEMP/image.tar"
+          test "$(docker image inspect "$IMAGE_TAG" --format '{{.Os}}/{{.Architecture}}')" = linux/arm64
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push without rebuilding and record the verified digest
+        run: |
+          docker push "$IMAGE_TAG" | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' "$RUNNER_TEMP/push.log")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          reference="${IMAGE_TAG%:*}@$digest"
+          # Hand the result to the deploy steps below.
+          echo "IMAGE_REF=$reference" >> "$GITHUB_ENV"
+          remote_config=$(docker buildx imagetools inspect "$reference" --raw | jq -r '.config.digest')
+          test "$remote_config" = "$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}')"
           {
-            echo '### Frontend image published'
-            echo
-            echo "Tagged image: \`${IMAGE_TAG}\`"
-            echo
-            echo "Deployment image: \`${OCIR_REGISTRY}/${OCIR_NAMESPACE}/${OCIR_REPOSITORY}@${IMAGE_DIGEST}\`"
-            echo
-            echo 'Platform: linux/arm64. Use the deployment image digest in the GitOps manifest.'
+            echo '### Published frontend image'
+            echo "Source commit: $GITHUB_SHA"
+            echo 'Platform: linux/arm64'
+            echo "Deployment image: \`$reference\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Deploy: write the new digest into the GitOps repo. Argo CD sees the commit and rolls it out.
+      - name: Check out the GitOps repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: isurunvn/online-store-platform-gitops---k8s-project
+          ref: k3s-vm
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+      - name: Update the image digest and push
+        working-directory: gitops
+        run: |
+          sed -i "s|image: $IMAGE_REPO@sha256:[a-f0-9]*|image: $IMAGE_REF|" "$GITOPS_FILE"
+          # Fail loudly if the image line was not found.
+          grep -q "image: $IMAGE_REF" "$GITOPS_FILE"
+          if git diff --quiet; then echo "This image is already deployed."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Deploy frontend from $GITHUB_REPOSITORY@${GITHUB_SHA::7}"
+          # Another app's workflow may have pushed in the meantime.
+          git pull --rebase
+          git push

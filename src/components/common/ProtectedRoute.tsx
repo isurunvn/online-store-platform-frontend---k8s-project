@@ -1,32 +1,21 @@
-import React, { ReactNode } from 'react';
-import { Navigate } from 'react-router-dom';
+import React, { ReactNode, useEffect } from 'react';
+import { LockOutlined } from '@mui/icons-material';
 import { useAuth } from '../../hooks/useAuth';
 import LoadingSpinner from './LoadingSpinner';
-import { Typography, Box } from '@mui/material';
+import EmptyState from './EmptyState';
 
-interface ProtectedRouteProps {
-  children: ReactNode;
-  requiredRole?: string;
-}
-
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requiredRole }) => {
+const ProtectedRoute: React.FC<{ children: ReactNode; requiredRole?: string }> = ({ children, requiredRole }) => {
   const { isAuthenticated, initialized, keycloak } = useAuth();
 
-  if (!initialized) {
-    return <LoadingSpinner />;
-  }
+  // Send visitors to sign in, and bring them back to the page they asked for.
+  useEffect(() => {
+    if (initialized && !isAuthenticated) keycloak.login({ redirectUri: window.location.href });
+  }, [initialized, isAuthenticated, keycloak]);
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
+  if (!initialized || !isAuthenticated) return <LoadingSpinner />;
 
   if (requiredRole && !keycloak.hasRealmRole(requiredRole)) {
-    return (
-      <Box p={4} textAlign="center">
-        <Typography variant="h5" color="error">Access Denied</Typography>
-        <Typography>You do not have the required role ({requiredRole}) to view this page.</Typography>
-      </Box>
-    );
+    return <EmptyState icon={<LockOutlined />} title="You don't have access to this page" hint={`It needs the ${requiredRole} role.`} />;
   }
 
   return <>{children}</>;

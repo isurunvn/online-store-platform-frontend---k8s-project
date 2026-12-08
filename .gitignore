@@ -21,3 +21,6 @@
 # OS
 .DS_Store
 *.log
+
+# Local validation reports (not committed).
+.ci-output/

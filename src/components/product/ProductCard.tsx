@@ -1,76 +1,49 @@
 import React from 'react';
-import { Card, CardMedia, CardContent, Typography, CardActions, Button, Chip, Box } from '@mui/material';
-import { Product } from '../../types';
+import { Box, Button, Card, CardActionArea, CardContent, Typography } from '@mui/material';
+import { AddShoppingCart } from '@mui/icons-material';
 import { Link } from 'react-router-dom';
+import { Product } from '../../types';
 import { useCart } from '../../hooks/useCart';
+import { useNotify } from '../common/Notifier';
+import { formatPrice } from '../../format';
+import ProductImage from './ProductImage';
 
-interface ProductCardProps {
-  product: Product;
-}
+export const stockText = (stock: number) => (stock === 0 ? 'Out of stock' : stock <= 5 ? `Only ${stock} left` : 'In stock');
+export const stockColor = (stock: number) => (stock === 0 ? 'error.main' : stock <= 5 ? 'warning.dark' : 'success.main');
 
-const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
-  const { addToCart } = useCart();
+const ProductCard: React.FC<{ product: Product }> = ({ product }) => {
+  const { addToCart, cartItems } = useCart();
+  const notify = useNotify();
+  const inCart = cartItems.find((item) => item.product.id === product.id)?.quantity ?? 0;
+
+  const add = () => {
+    if (inCart >= product.stockQuantity) {
+      notify(`You already have all ${product.stockQuantity} in your cart`, 'info');
+      return;
+    }
+    addToCart(product, 1);
+    notify(`${product.name} added to cart`);
+  };
 
   return (
-    <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <CardMedia
-        component="div"
-        sx={{
-          pt: '100%',
-          backgroundColor: '#e0e0e0',
-          position: 'relative'
-        }}
-      >
-        <Box
-          sx={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          <Typography color="text.secondary">Image Placeholder</Typography>
+    <Card variant="outlined" sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <CardActionArea component={Link} to={`/products/${product.id}`}>
+        <ProductImage name={product.name} src={product.imageUrl} height={180} />
+        <CardContent sx={{ pb: 1 }}>
+          <Typography variant="caption" color="text.secondary">{product.categoryName}</Typography>
+          <Typography variant="h6" component="h2" noWrap>{product.name}</Typography>
+          <Typography variant="body2" color="text.secondary" noWrap>{product.description || ' '}</Typography>
+        </CardContent>
+      </CardActionArea>
+      <Box px={2} pb={2} mt="auto">
+        <Box display="flex" justifyContent="space-between" alignItems="baseline" mb={1.5}>
+          <Typography variant="h6">{formatPrice(product.price)}</Typography>
+          <Typography variant="caption" color={stockColor(product.stockQuantity)}>{stockText(product.stockQuantity)}</Typography>
         </Box>
-      </CardMedia>
-      <CardContent sx={{ flexGrow: 1 }}>
-        <Typography gutterBottom variant="h6" component="h2" noWrap>
-          {product.name}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" noWrap>
-          {product.description}
-        </Typography>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mt={2}>
-          <Typography variant="h6" color="primary">
-            ${product.price.toFixed(2)}
-          </Typography>
-          <Chip 
-            label={product.stockQuantity > 0 ? `In Stock: ${product.stockQuantity}` : 'Out of Stock'} 
-            color={product.stockQuantity > 0 ? "success" : "error"} 
-            size="small"
-          />
-        </Box>
-        <Typography variant="caption" color="text.secondary" display="block" mt={1}>
-          Category: {product.categoryName || product.categoryId}
-        </Typography>
-      </CardContent>
-      <CardActions>
-        <Button size="small" component={Link} to={`/products/${product.id}`}>
-          View Details
+        <Button fullWidth variant="contained" startIcon={<AddShoppingCart />} disabled={product.stockQuantity === 0} onClick={add}>
+          {product.stockQuantity === 0 ? 'Sold out' : 'Add to cart'}
         </Button>
-        <Button 
-          size="small" 
-          variant="contained" 
-          disabled={product.stockQuantity === 0}
-          onClick={() => addToCart(product, 1)}
-          sx={{ ml: 'auto' }}
-        >
-          Add to Cart
-        </Button>
-      </CardActions>
+      </Box>
     </Card>
   );
 };
