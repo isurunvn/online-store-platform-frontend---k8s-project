@@ -17,6 +17,7 @@ jobs:
         shell: bash
     env:
       IMAGE_REPO: ghcr.io/isurunvn/online-store-frontend
+      GITOPS_FILE: apps/frontend/base/deployment.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +75,8 @@ jobs:
           digest=$(sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' "$RUNNER_TEMP/push.log")
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           reference="${IMAGE_TAG%:*}@$digest"
+          # Hand the result to the deploy steps below.
+          echo "IMAGE_REF=$reference" >> "$GITHUB_ENV"
           remote_config=$(docker buildx imagetools inspect "$reference" --raw | jq -r '.config.digest')
           test "$remote_config" = "$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}')"
           {
@@ -81,5 +84,26 @@ jobs:
             echo "Source commit: $GITHUB_SHA"
             echo 'Platform: linux/arm64'
             echo "Deployment image: \`$reference\`"
-            echo 'Next: change only this image reference in a reviewed GitOps PR. No deployment was triggered by this workflow.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Deploy: write the new digest into the GitOps repo. Argo CD sees the commit and rolls it out.
+      - name: Check out the GitOps repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: isurunvn/online-store-platform-gitops---k8s-project
+          ref: k3s-vm
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+      - name: Update the image digest and push
+        working-directory: gitops
+        run: |
+          sed -i "s|image: $IMAGE_REPO@sha256:[a-f0-9]*|image: $IMAGE_REF|" "$GITOPS_FILE"
+          # Fail loudly if the image line was not found.
+          grep -q "image: $IMAGE_REF" "$GITOPS_FILE"
+          if git diff --quiet; then echo "This image is already deployed."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Deploy frontend from $GITHUB_REPOSITORY@${GITHUB_SHA::7}"
+          # Another app's workflow may have pushed in the meantime.
+          git pull --rebase
+          git push
