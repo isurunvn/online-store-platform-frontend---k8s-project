@@ -14,7 +14,7 @@
     "@mui/icons-material": "^5.15.0",
     "@mui/material": "^5.15.0",
     "@react-keycloak/web": "^3.4.0",
-    "axios": "^1.6.0",
+    "axios": "^1.22.0",
     "keycloak-js": "^26.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
