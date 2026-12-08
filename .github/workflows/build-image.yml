@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/k3s-vm'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
@@ -86,16 +86,18 @@ jobs:
             echo "Deployment image: \`$reference\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Deploy: write the new digest into the GitOps repo. Argo CD sees the commit and rolls it out.
+      # Deploy: propose the new digest to the GitOps repo. Merging that pull request deploys it.
       - name: Check out the GitOps repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: isurunvn/online-store-platform-gitops---k8s-project
-          ref: k3s-vm
+          ref: main
           token: ${{ secrets.GITOPS_TOKEN }}
           path: gitops
-      - name: Update the image digest and push
+      - name: Open a deployment pull request with the new digest
         working-directory: gitops
+        env:
+          GH_TOKEN: ${{ secrets.GITOPS_TOKEN }}
         run: |
           sed -i "s|image: $IMAGE_REPO@sha256:[a-f0-9]*|image: $IMAGE_REF|" "$GITOPS_FILE"
           # Fail loudly if the image line was not found.
@@ -103,7 +105,12 @@ jobs:
           if git diff --quiet; then echo "This image is already deployed."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # main is protected, so the change goes on its own branch.
+          branch="deploy/frontend-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
           git commit -am "Deploy frontend from $GITHUB_REPOSITORY@${GITHUB_SHA::7}"
-          # Another app's workflow may have pushed in the meantime.
-          git pull --rebase
-          git push
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Deploy frontend (${GITHUB_SHA::7})" \
+            --body "Image: $IMAGE_REF. Built from $GITHUB_REPOSITORY@$GITHUB_SHA. Merging deploys it." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
