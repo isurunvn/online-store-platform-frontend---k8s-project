@@ -4,7 +4,7 @@
    tests/build, a local Docker build, Gitleaks history scanning and Trivy dependencies.
    No OCIR credentials are provided to this job. Gitleaks CLI is MIT licensed;
    Trivy is Apache-2.0. No paid SAST service or custom Python tooling is used.
-2. **Publish manually:** after main CI succeeds, run `build-image.yml` on main in
+2. **Publish:** `build-image.yml` runs on every merge into main, or by hand from main in
    GitHub Actions. It uses the existing prod environment variables and OCIR secrets.
    The Dockerfile runs tests again. Buildx builds one linux/arm64 image, Trivy scans
    it, and the same image is pushed. There is no second build after scanning.
