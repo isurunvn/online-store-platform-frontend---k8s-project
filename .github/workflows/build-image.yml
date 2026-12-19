@@ -1,16 +1,14 @@
-# Builds the frontend image, scans it, pushes it, and opens a deployment pull request.
-# Run it by hand: Actions tab -> this workflow -> "Run workflow" on main.
 name: Build ARM64 frontend image for GHCR
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
-# What this workflow's own token may do.
 permissions:
-  contents: read    # read the code
-  packages: write   # push the image to GHCR
+  contents: read
+  packages: write
 
-# Only one build of this app at a time.
 concurrency:
   group: frontend-ghcr-k3s
   cancel-in-progress: false
@@ -27,12 +25,10 @@ jobs:
       GITOPS_FILE: apps/frontend/base/deployment.yaml
 
     steps:
-      # ---------- 1. Get the code and check it for secrets ----------
-      # The long code after "@" pins each action to one exact version.
       - name: Get the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0              # full history, so old commits are scanned too
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Scan the Git history for passwords and keys
@@ -41,26 +37,24 @@ jobs:
             git /repo --redact --no-banner
 
       - name: Install Trivy (the vulnerability scanner)
-        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
         with:
           version: v0.76.1
 
-      # ---------- 2. Build the image ----------
       - name: Set up Docker Buildx (lets us build for ARM64)
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
 
       - name: Build the image (the Dockerfile also runs the tests)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
-          platforms: linux/arm64      # our server has an ARM processor
+          platforms: linux/arm64
           tags: ${{ env.IMAGE_TAG }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          pull: true                  # always start from the newest base image
-          load: true                  # keep it on this machine so we can scan it
+          pull: true
+          load: true
           provenance: false
 
-      # ---------- 3. Scan it, and publish only if the scan passes ----------
       - name: Scan the image for serious vulnerabilities that have a fix
         run: |
           trivy image \
@@ -72,7 +66,7 @@ jobs:
             "$IMAGE_TAG"
 
       - name: Log in to GHCR
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -85,13 +79,10 @@ jobs:
         run: |
           IMAGE_REF=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_TAG")
           echo "Pushed: $IMAGE_REF"
-          # Writing to GITHUB_ENV makes IMAGE_REF available in the next steps.
           echo "IMAGE_REF=$IMAGE_REF" >> "$GITHUB_ENV"
 
-      # ---------- 4. Propose the deployment ----------
-      # Merging the pull request in the GitOps repo is what actually deploys.
       - name: Get the GitOps repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: isurunvn/online-store-platform-gitops---k8s-project
           ref: main
@@ -102,7 +93,6 @@ jobs:
         working-directory: gitops
         run: |
           sed -i "s|image: $IMAGE_REPO@sha256:[a-f0-9]*|image: $IMAGE_REF|" "$GITOPS_FILE"
-          # Stop here if the new image is not in the file.
           grep "image: $IMAGE_REF" "$GITOPS_FILE"
 
       - name: Commit the change on a new branch
