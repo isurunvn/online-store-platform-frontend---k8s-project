@@ -6,9 +6,8 @@
    Trivy is Apache-2.0. No paid SAST service or custom Python tooling is used.
 2. **Publish manually:** after main CI succeeds, run `build-image.yml` on main in
    GitHub Actions. It uses the existing prod environment variables and OCIR secrets.
-   The Dockerfile runs tests again. Buildx's docker-container driver exports ONE
-   linux/arm64 Docker archive, Trivy scans it, Docker loads it and confirms ARM64,
-   then the same image is pushed. There is no second build after scanning.
+   The Dockerfile runs tests again. Buildx builds one linux/arm64 image, Trivy scans
+   it, and the same image is pushed. There is no second build after scanning.
 3. **Promote manually:** copy the summary's complete `image@sha256:...` reference
    into `apps/frontend/base/deployment.yaml` in a GitOps branch. Open a PR,
    pass GitOps validation and review it. Merge lets Argo CD deploy automatically.
@@ -17,9 +16,8 @@
 ## Failure policy
 
 Tests, compilation, Docker builds, Gitleaks findings and scanner errors fail the job.
-Trivy reports all dependency findings, then a short jq expression fails on HIGH or
-CRITICAL findings with a nonempty FixedVersion. Unpatched and lower-severity findings
-remain visible and require review; absence of an available fix does not mean safe.
+Trivy fails the job on HIGH or CRITICAL findings that have a fix. Unpatched and
+lower-severity findings are not shown; absence of an available fix does not mean safe.
 Known exploitable issues still require human assessment before release. Existing
 findings are not suppressed to obtain passing CI. No exceptions are preapproved.
 
