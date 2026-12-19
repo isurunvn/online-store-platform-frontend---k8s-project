@@ -1,4 +1,24 @@
-# No vulnerability exceptions are approved.
+# Vulnerability exceptions must stay narrow and short-lived.
 # Any addition needs a reviewed PR with an exact CVE, package PURL or file path,
 # owner, reason/mitigation in statement, and a short expired_at date.
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-124747
+    purls:
+      - pkg:apk/alpine/busybox@1.37.0-r32
+      - pkg:apk/alpine/busybox-binsh@1.37.0-r32
+      - pkg:apk/alpine/ssl_client@1.37.0-r32
+    statement: >-
+      Owner: project owner (learning project). Approved 2026-12-19. Alpine has
+      not yet published the fixed package for aarch64. Affects busybox wget FTP resume.
+      Mitigation: private deployment, no public ingress.
+    expired_at: 2027-01-02
+  - id: CVE-2026-38754
+    purls:
+      - pkg:apk/alpine/busybox@1.37.0-r32
+      - pkg:apk/alpine/busybox-binsh@1.37.0-r32
+      - pkg:apk/alpine/ssl_client@1.37.0-r32
+    statement: >-
+      Owner: project owner (learning project). Approved 2026-12-19. Alpine has
+      not yet published the fixed package for aarch64. Busybox shell denial of service.
+      Mitigation: private deployment, no public ingress.
+    expired_at: 2027-01-02

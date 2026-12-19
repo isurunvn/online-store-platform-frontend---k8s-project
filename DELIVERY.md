@@ -19,7 +19,7 @@ Tests, compilation, Docker builds, Gitleaks findings and scanner errors fail the
 Trivy fails the job on HIGH or CRITICAL findings that have a fix. Unpatched and
 lower-severity findings are not shown; absence of an available fix does not mean safe.
 Known exploitable issues still require human assessment before release. Existing
-findings are not suppressed to obtain passing CI. No exceptions are preapproved.
+findings are not suppressed to obtain passing CI. Approved exceptions are listed in `.trivyignore.yaml`.
 
 An exception must be a reviewed `.trivyignore.yaml` change with exact CVE, `purls`
 or `paths` scope, `expired_at`, and a `statement` recording owner, reason, mitigation
