@@ -49,6 +49,8 @@ jobs:
         with:
           context: .
           platforms: linux/arm64
+          build-args: |
+            VITE_KEYCLOAK_URL=https://129-146-164-180.sslip.io
           tags: ${{ env.IMAGE_TAG }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           pull: true
